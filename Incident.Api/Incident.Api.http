@@ -1,0 +1,22 @@
+@Incident.Api_HostAddress = http://localhost:5110
+
+### Create an incident
+POST {{Incident.Api_HostAddress}}/incidents
+Content-Type: application/json
+
+{
+  "title": "Checkout is slow",
+  "description": "Requests take over 10 seconds",
+  "severity": "High"
+}
+
+### Read it back (replace the ID with the one returned above)
+GET {{Incident.Api_HostAddress}}/incidents/00000000-0000-0000-0000-000000000000
+
+### Rejected: no title and an invalid severity
+POST {{Incident.Api_HostAddress}}/incidents
+Content-Type: application/json
+
+{
+  "severity": "Urgent"
+}

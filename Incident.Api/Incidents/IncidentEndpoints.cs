@@ -21,13 +21,18 @@ public static class IncidentEndpoints
             return TypedResults.ValidationProblem(errors);
         }
 
+        // PostgreSQL stores microseconds but .NET is more precise. Dropping the extra digits here
+        // means POST and GET return exactly the same time.
+        var now = DateTimeOffset.UtcNow;
+        var createdAt = now.AddTicks(-(now.Ticks % TimeSpan.TicksPerMicrosecond));
+
         // Validate() has confirmed that the title and severity are present.
         var incident = new IncidentRecord(
             Guid.NewGuid(),
             request.Title!,
             request.Description,
             request.ParseSeverity()!.Value,
-            DateTimeOffset.UtcNow);
+            createdAt);
 
         await store.AddAsync(incident, cancellationToken);
 

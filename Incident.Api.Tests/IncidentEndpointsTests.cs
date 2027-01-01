@@ -7,16 +7,20 @@ using Microsoft.AspNetCore.Mvc.Testing;
 
 namespace Incident.Api.Tests;
 
-// WebApplicationFactory runs the real API in memory, so these tests send actual HTTP requests.
-public class IncidentEndpointsTests(WebApplicationFactory<Program> factory)
-    : IClassFixture<WebApplicationFactory<Program>>
+// The real API runs in memory and receives actual HTTP requests, backed by a real PostgreSQL database.
+public class IncidentEndpointsTests(IncidentApiFixture fixture) : IClassFixture<IncidentApiFixture>, IDisposable
 {
-    private readonly HttpClient _client = factory.CreateClient();
+    private readonly WebApplicationFactory<Program> _api = fixture.StartApi();
+    private HttpClient? _client;
+
+    private HttpClient Client => _client ??= _api.CreateClient();
+
+    public void Dispose() => _api.Dispose();
 
     [Fact]
     public async Task Created_incident_can_be_read_back()
     {
-        var response = await _client.PostAsJsonAsync("/incidents", new
+        var response = await Client.PostAsJsonAsync("/incidents", new
         {
             title = "Checkout is slow",
             description = "Requests take over 10 seconds",
@@ -33,14 +37,28 @@ public class IncidentEndpointsTests(WebApplicationFactory<Program> factory)
         Assert.Equal("Requests take over 10 seconds", created.Description);
         Assert.Equal(Severity.High, created.Severity);
 
-        var found = await _client.GetFromJsonAsync<IncidentRecord>(response.Headers.Location);
+        var found = await Client.GetFromJsonAsync<IncidentRecord>(response.Headers.Location);
+        Assert.Equal(created, found);
+    }
+
+    [Fact]
+    public async Task Incident_survives_an_api_restart()
+    {
+        var response = await Client.PostAsJsonAsync("/incidents", new { title = "Disk full", severity = "Medium" });
+        var created = await response.Content.ReadFromJsonAsync<IncidentRecord>();
+        _api.Dispose();
+
+        await using var restartedApi = fixture.StartApi();
+        var found = await restartedApi.CreateClient().GetFromJsonAsync<IncidentRecord>(response.Headers.Location);
+
+        Assert.NotNull(created);
         Assert.Equal(created, found);
     }
 
     [Fact]
     public async Task Description_is_optional()
     {
-        var response = await _client.PostAsJsonAsync("/incidents", new { title = "Disk full", severity = "Low" });
+        var response = await Client.PostAsJsonAsync("/incidents", new { title = "Disk full", severity = "Low" });
 
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
     }
@@ -51,7 +69,7 @@ public class IncidentEndpointsTests(WebApplicationFactory<Program> factory)
     [InlineData("   ")]
     public async Task Missing_or_blank_title_is_rejected(string? title)
     {
-        var response = await _client.PostAsJsonAsync("/incidents", new { title, severity = "Low" });
+        var response = await Client.PostAsJsonAsync("/incidents", new { title, severity = "Low" });
 
         await AssertOnlyInvalidFieldAsync(response, "title");
     }
@@ -62,7 +80,7 @@ public class IncidentEndpointsTests(WebApplicationFactory<Program> factory)
     [InlineData("1")]
     public async Task Missing_or_invalid_severity_is_rejected(string? severity)
     {
-        var response = await _client.PostAsJsonAsync("/incidents", new { title = "Disk full", severity });
+        var response = await Client.PostAsJsonAsync("/incidents", new { title = "Disk full", severity });
 
         await AssertOnlyInvalidFieldAsync(response, "severity");
     }
@@ -72,7 +90,7 @@ public class IncidentEndpointsTests(WebApplicationFactory<Program> factory)
     {
         var body = new StringContent("""{"title":"Disk full","severity":1}""", Encoding.UTF8, "application/json");
 
-        var response = await _client.PostAsync("/incidents", body);
+        var response = await Client.PostAsync("/incidents", body);
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     }
@@ -80,7 +98,7 @@ public class IncidentEndpointsTests(WebApplicationFactory<Program> factory)
     [Fact]
     public async Task Unknown_id_returns_not_found()
     {
-        var response = await _client.GetAsync($"/incidents/{Guid.NewGuid()}");
+        var response = await Client.GetAsync($"/incidents/{Guid.NewGuid()}");
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }

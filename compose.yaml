@@ -1,0 +1,23 @@
+# Local development only. Copy .env.example to .env and set a password first.
+services:
+  postgres:
+    # PostgreSQL 17 with the pgvector extension, which the AI search will need later.
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_DB: incidents
+      POSTGRES_USER: incident_app
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    ports:
+      # 127.0.0.1 keeps the database reachable from this computer only.
+      - "127.0.0.1:5432:5432"
+    volumes:
+      # The data lives in this volume, so it survives when the container is deleted.
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U incident_app -d incidents"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  postgres-data:

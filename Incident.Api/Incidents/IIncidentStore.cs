@@ -1,6 +1,6 @@
 namespace Incident.Api.Incidents;
 
-// Async so that a database can replace the in-memory store without changing the endpoints.
+// The endpoints depend on this interface, so they do not know which database is used.
 public interface IIncidentStore
 {
     Task AddAsync(IncidentRecord incident, CancellationToken cancellationToken);
